@@ -5,8 +5,8 @@ import { drawStroke, hitStroke, moveStroke, renderPage } from '../core/ink'
 import { imageFor } from '../core/media'
 
 type Gesture={pointer:number; before:Stroke[]; working:Stroke[]; stroke?:Stroke; selected?:Stroke; origin:Point; last:Point; mode:Tool}
-type Props = {page:Page; tool:Tool; color:string; width:number; penOnly:boolean; readOnly:boolean; onCommit:(strokes:Stroke[])=>void; onError:(message:string)=>void; zoom:number}
-export default function InkCanvas({page,tool,color,width,penOnly,readOnly,onCommit,onError,zoom}:Props){
+type Props = {page:Page; tool:Tool; color:string; width:number; penOnly:boolean; readOnly:boolean; onCommit:(strokes:Stroke[])=>void; onError:(message:string)=>void; zoom:number; remoteBackground?:string; underlay?:Stroke[]; label?:string}
+export default function InkCanvas({page,tool,color,width,penOnly,readOnly,onCommit,onError,zoom,remoteBackground,underlay,label}:Props){
   const base=useRef<HTMLCanvasElement>(null),overlay=useRef<HTMLCanvasElement>(null)
   const image=useRef<HTMLImageElement|undefined>(undefined)
   const [imageReady,setImageReady]=useState(0)
@@ -15,12 +15,17 @@ export default function InkCanvas({page,tool,color,width,penOnly,readOnly,onComm
   const raf=useRef(0)
   useEffect(()=>{
     let live=true;image.current=undefined;setFailed(false);setImageReady(i=>i+1)
-    if(page.background)imageFor(page.background).then(img=>{if(live){image.current=img;setImageReady(i=>i+1)}}).catch(e=>{if(live){setFailed(true);onError(String(e))}})
+    if(remoteBackground){
+      const img=new Image()
+      img.onload=()=>{if(live){image.current=img;setImageReady(i=>i+1)}}
+      img.onerror=()=>{if(live){setFailed(true);onError('Shared background unavailable.')}}
+      img.src=remoteBackground
+    }else if(page.background)imageFor(page.background).then(img=>{if(live){image.current=img;setImageReady(i=>i+1)}}).catch(e=>{if(live){setFailed(true);onError(String(e))}})
     return()=>{live=false}
-  },[page.background?.id])
+  },[page.background?.id,remoteBackground])
   function paintBase(strokes=page.strokes){
     const c=base.current;if(!c)return
-    renderPage(c.getContext('2d')!,page,image.current,strokes)
+    renderPage(c.getContext('2d')!,page,image.current,underlay?[...underlay,...strokes]:strokes)
   }
   function paintOverlay(){
     const c=overlay.current;if(!c)return
@@ -28,7 +33,7 @@ export default function InkCanvas({page,tool,color,width,penOnly,readOnly,onComm
     if(gesture.current?.stroke)drawStroke(ctx,gesture.current.stroke)
     if(gesture.current?.mode==='eraser'||gesture.current?.mode==='select')paintBase(gesture.current.working)
   }
-  useLayoutEffect(()=>{paintBase();paintOverlay()},[page.id,page.strokes,page.paper,page.width,page.height,imageReady])
+  useLayoutEffect(()=>{paintBase();paintOverlay()},[page.id,page.strokes,page.paper,page.width,page.height,imageReady,underlay])
   useEffect(()=>()=>cancelAnimationFrame(raf.current),[])
   function schedule(){cancelAnimationFrame(raf.current);raf.current=requestAnimationFrame(paintOverlay)}
   function point(e:PointerEvent):Point {
@@ -70,7 +75,7 @@ export default function InkCanvas({page,tool,color,width,penOnly,readOnly,onComm
   return <div className="canvas-scroll">
     <div className={zoom===100?"paper fit-paper":"paper"} style={{width:`${zoom}%`,aspectRatio:`${page.width}/${page.height}`}}>
       <canvas ref={base} width={page.width} height={page.height} aria-hidden="true"/>
-      <canvas key={page.id} ref={overlay} width={page.width} height={page.height} aria-label="Handwriting canvas" className={`ink-overlay ${tool}`} style={{touchAction:readOnly?'pan-y':'none'}} onPointerDown={down} onPointerMove={move} onPointerUp={finish} onPointerCancel={e=>finish(e,true)} onLostPointerCapture={e=>finish(e,true)}/>
+      <canvas key={page.id} ref={overlay} width={page.width} height={page.height} aria-label={label??"Handwriting canvas"} className={`ink-overlay ${tool}`} style={{touchAction:readOnly?'pan-y':'none'}} onPointerDown={down} onPointerMove={move} onPointerUp={finish} onPointerCancel={e=>finish(e,true)} onLostPointerCapture={e=>finish(e,true)}/>
       {failed&&<div className="canvas-alert">Background unavailable. Drawing is disabled to protect your annotations.</div>}
     </div>
   </div>

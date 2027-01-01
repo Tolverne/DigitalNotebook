@@ -5,5 +5,5 @@ export default defineConfig({
     executablePath:process.env.CHROMIUM_PATH || undefined,
     args:['--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream']
   }},
-  webServer:{command:'node scripts/serve-test.mjs',url:'http://127.0.0.1:4173/DigitalNotebook/',reuseExistingServer:false,timeout:15000}
+  webServer:[{command:'node scripts/serve-test.mjs',url:'http://127.0.0.1:4173/DigitalNotebook/',reuseExistingServer:false,timeout:15000},{command:'node scripts/classroom-test-server.mjs',url:'http://127.0.0.1:8787/health',reuseExistingServer:false,timeout:45000}]
 })

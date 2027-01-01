@@ -6,3 +6,6 @@ test-results/
 playwright-report/
 
 public/pdf-assets/
+.wrangler/
+.dev.vars*
+!.dev.vars.example
