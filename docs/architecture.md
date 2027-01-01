@@ -2,7 +2,7 @@
 
 ## Project goals
 
-A standalone classroom notebook served via GitHub Pages. Use local browser storage, an offline-capable application shell and a common page/ink model before adding any communication infrastructure.
+A standalone classroom notebook served via GitHub Pages. Use local browser storage, an offline-capable application shell and a common page/ink model with optional connected classroom features layered over the same page and ink engine.
 
 ## Modules
 
@@ -15,7 +15,9 @@ A standalone classroom notebook served via GitHub Pages. Use local browser stora
 | src/core/export.ts | PDF snapshot generation, versioned editable backups |
 | src/core/recording.ts | MediaRecorder lifecycle, durable audio chunks, pause/stop and timeline events |
 | src/components | Canvas interaction, media and mathematical text, recording controls |
-| src/App.tsx | Workspace navigation, edits, save queue, notebook/lesson organisation |
+| src/App.tsx | Workspace navigation, edits, save queue, notebook/lesson organisation, classroom connection |
+| src/classroom | Shared protocol, cryptographic device key, WebSocket client, registration dashboard, live page and independent student working |
+| server/index.ts | Cloudflare Worker origin gate and SQLite-backed Durable Object, authentication and classroom state |
 | scripts/offline.mjs | Generate a versioned, scope-specific pre-cache manifest and service worker |
 | .github/workflows/pages.yml | Build, test, package and deploy static files |
 
@@ -27,10 +29,10 @@ IndexedDB holds books, assets, settings and recording chunks in separate stores.
 
 Recording chunks are keyed by recording ID and chunk index. Each recording has a start time, media format, duration, status and page/bookmark timeline. An unfinished recording is marked interrupted on reopening.
 
-The frontend sends no application data to a backend. Static hosting providers may receive normal network request metadata. External resource links only open when requested. The service worker caches the production application and local dependencies, including PDF.js modules and fonts. Imported files are saved in IndexedDB and never written into the service worker cache.
+In standalone mode the frontend sends no notebook content to a backend. When the teacher explicitly starts live sharing or an activity, only the selected page and subsequent committed ink changes are sent to the classroom service. Student activity ink/status goes to the assigned class teacher. Static hosting providers may receive normal network request metadata. External resource links only open when requested. The service worker caches the production application and local dependencies, including PDF.js modules and fonts. Imported files are saved in IndexedDB and never written into the service worker cache.
 
 ## Future connection points
 
-M3 will add an independently issued classroom ID and revocable private credentials. A transport interface will introduce server authorisation and a class registration service. M4 can broadcast ordered ink events and page snapshots, and M5 can version immutable submitted documents and associate feedback layers. M6 will use audio bookmarks and timestamped canvas events to generate review notes and eventually reconstruct the lesson timeline. Full playback will need additional explicit add/erase/move/page events, not just the final strokes.
+M3 issues a random class-scoped student ID after time-limited registration and teacher approval. The device proves possession of a non-extractable origin-specific private key on each socket connection. M4 broadcasts selected canvas snapshots and committed ink updates, stores one temporary working activity per class, accepts student ink/status only from approved members, and optionally projects an anonymous solution. M5 can version immutable submitted documents and associate feedback layers. M6 will use audio bookmarks and timestamped canvas events to generate review notes and eventually reconstruct the lesson timeline. Full playback will need additional explicit add/erase/move/page events, not just the final strokes.
 
-Cloud hosting decisions are intentionally deferred. Public code contains no secrets or student data; cloud credentials and private records will never be stored in the Pages build.
+Cloudflare Workers and a SQLite-backed Durable Object provide the optional connected service. Deploy independently of the GitHub Pages app. Public code contains no production secrets or student data; cloud credentials and private records must never be stored in the Pages build. See classroom setup for operating limits and trust boundaries.

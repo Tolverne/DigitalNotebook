@@ -83,3 +83,18 @@ export async function collectUnusedAssets() {
     tx.onabort=tx.onerror=()=>reject(tx.error || new Error('Cleanup failed'))
   })
 }
+
+// Connection settings, non-extractable signing keys, local roster and drafts
+// use the existing settings store; no database migration or notebook reset.
+export const getSetting = <T>(key:string) => request<T | undefined>('settings','readonly',s=>s.get(key))
+export const putSetting = <T>(key:string,value:T) => request('settings','readwrite',s=>s.put(value,key))
+export async function getOrCreateSetting<T>(key:string,create:()=>Promise<T>):Promise<T>{
+  const current=await getSetting<T>(key);if(current!==undefined)return current
+  const candidate=await create(),db=await open()
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction('settings','readwrite'),store=tx.objectStore('settings'),req=store.get(key)
+    let result:T=candidate
+    req.onsuccess=()=>{if(req.result!==undefined)result=req.result as T;else store.put(candidate,key)}
+    tx.oncomplete=()=>resolve(result);tx.onerror=tx.onabort=()=>reject(tx.error||new Error('Could not save local settings.'))
+  })
+}

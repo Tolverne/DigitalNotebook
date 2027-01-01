@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { BookOpen, BookPlus, ChevronDown, ChevronLeft, ChevronRight, CloudOff, Download, Ellipsis, Eraser, FileImage, FilePlus, FileText, Grid2X2, Highlighter, Link, Maximize, Mic, Minimize, MousePointer2, NotebookPen, Pencil, Plus, Redo2, Save, Settings2, Trash2, Undo2, Upload, Video, Volume2, X, ArrowUp, ArrowDown, MonitorDown, Copy, Presentation } from 'lucide-react'
+import { BookOpen, BookPlus, ChevronDown, ChevronLeft, ChevronRight, CloudOff, Download, Ellipsis, Eraser, FileImage, FilePlus, FileText, Grid2X2, Highlighter, Link, Maximize, Mic, Minimize, MousePointer2, NotebookPen, Pencil, Plus, Redo2, Save, Settings2, Trash2, Undo2, Upload, Users, Video, Volume2, X, ArrowUp, ArrowDown, MonitorDown, Copy, Presentation } from 'lucide-react'
 import { type Notebook, type Page, type Stroke, type Tool, type Paper, type Recording, makeNotebook, makePage, reorder, uid } from './core/model'
 import { getBooks, putBook, removeBook, localDeviceId, deleteChunks, collectUnusedAssets } from './core/db'
 import { imagePage, pdfPages, mediaPage } from './core/media'
@@ -8,6 +8,9 @@ import { LessonRecorder } from './core/recording'
 import Canvas from './components/Canvas'
 import Content, { MathText } from './components/Content'
 import Recordings from './components/Recordings'
+import ClassroomPanel from './classroom/ClassroomPanel'
+import { initialInvite,useClassroom } from './classroom/useClassroom'
+import { localCopy } from './classroom/page'
 
 type InstallEvent=Event & {prompt:()=>Promise<void>;userChoice:Promise<{outcome:string}>}
 type History={past:Stroke[][];future:Stroke[][]}
@@ -31,6 +34,10 @@ function App(){
   const fileInput=useRef<HTMLInputElement>(null),backupInput=useRef<HTMLInputElement>(null),kindRef=useRef<'image'|'pdf'|'audio'|'video'>('image')
   const queue=useRef<Promise<unknown>>(Promise.resolve()),pending=useRef(0),failed=useRef(new Set<string>()),activeRef=useRef<LessonRecorder|null>(null)
   const initialized=useRef(false)
+  const classroom=useClassroom()
+  const [classroomOpen,setClassroomOpen]=useState(initialInvite().requested),[rangeOpen,setRangeOpen]=useState(false)
+  const studentOpened=useRef(false)
+  useEffect(()=>{if(!studentOpened.current&&classroom.status==='connected'&&!classroom.state.teacher&&classroom.state.rooms.some(r=>r.membership?.status!=='revoked')){studentOpened.current=true;setClassroomOpen(true)}},[classroom.status,classroom.state.teacher,classroom.state.rooms])
   const showError=(message:string)=>setError(message)
   function publish(next:Notebook[]){booksRef.current=next;setBooks(next)}
   function persist(book:Notebook){
@@ -190,17 +197,18 @@ function App(){
   if(!book||!page)return <div className="loading"><h1>Digital Notebook</h1><p>{error||'Storage could not be opened.'}</p><button onClick={()=>location.reload()}>Try again</button></div>
   const disabled=!!busy
   return <div className={`app ${projector?'projector':''}`}>
-    <header className="appbar">
+    <header className="appbar" inert={classroomOpen}>
       <div className="brand"><div className="brand-icon"><BookOpen size={23}/></div><div><strong>Digital Notebook</strong><small>Classroom workspace</small></div></div>
       <div className="top-actions">
         <span className={`save-indicator ${saveState.includes('failed')?'save-error':''}`}>{online?<Save size={15}/>:<CloudOff size={16}/>} {saveState}{!online?' · offline':''}</span>
         {failed.current.size>0&&<button onClick={()=>booksRef.current.filter(b=>failed.current.has(b.id)).forEach(b=>void persist(b).catch(()=>{}))}>Retry save</button>}
         {active&&<button className="recording-chip" onClick={()=>{setAudioOpen(true);setProjector(false)}}><span className="record-dot"/> Recording</button>}
+        <button className={classroom.status==='connected'?'classroom-launch active-button':'classroom-launch'} aria-label="Open classroom" onClick={()=>setClassroomOpen(true)}><Users size={18}/> <span>Classroom</span>{classroom.status==='connected'&&<span className="local-dot"/>}</button>
         <button className="icon-btn" title="Install application" aria-label="Install application" onClick={()=>void requestInstall()}><MonitorDown size={19}/></button>
         <button className="icon-btn" aria-label="Settings" title="Settings" onClick={()=>setSettings(true)}><Settings2 size={19}/></button>
       </div>
     </header>
-    <div className="layout">
+    <div className="layout" inert={classroomOpen}>
       {!projector&&<aside className={`sidebar ${sidebarOpen?'sidebar-mobile':''}`}>
         <div className="side-header"><div><span className="eyebrow">YOUR WORKSPACE</span><h2>Notebooks</h2></div><div className="menu-wrap"><button className="icon-btn primary" aria-label="New notebook or lesson" title="New notebook or lesson" disabled={disabled} onClick={()=>setNewMenu(!newMenu)}><Plus size={20}/></button>
           {newMenu&&<div className="menu"><button onClick={()=>create('notebook')}><BookPlus size={17}/> New notebook</button><button onClick={()=>create('lesson')}><Presentation size={17}/> New lesson</button><button onClick={()=>{setNewMenu(false);backupInput.current?.click()}}><Upload size={17}/> Restore backup</button></div>}
@@ -238,6 +246,21 @@ function App(){
           </>}
           <button className={projector?'':'primary'} title={projector?'Exit projector mode':'Projector mode'} onClick={()=>setProjector(!projector)}>{projector?<Minimize size={17}/>:<Maximize size={17}/>} {projector?'Exit':'Present'}</button></div>
         </div>
+        {!projector&&<div className="import-strip" aria-label="Add content to notebook">
+          <span className="eyebrow">ADD CONTENT</span>
+          <button disabled={disabled} className="import-action" onClick={()=>addPages([makePage('canvas',`Page ${book.pages.length+1}`)])}><Plus size={17}/> Ink page</button>
+          <button disabled={disabled} className="import-action" onClick={()=>{setPdfRange(false);chooseFile('pdf')}}><FileText size={18}/> Import PDF</button>
+          <button disabled={disabled} className="import-action" onClick={()=>chooseFile('image')}><FileImage size={18}/> Import image</button>
+          <button disabled={disabled} className="quiet" aria-expanded={rangeOpen} onClick={()=>setRangeOpen(!rangeOpen)}><ChevronDown size={15}/> PDF page range</button>
+          <button disabled={disabled} className="quiet" onClick={()=>{setSidebarOpen(true);setAddMenu(!addMenu)}}><Ellipsis size={18}/> More content</button>
+        </div>}
+        {rangeOpen&&!projector&&<form className="import-range row wrap" onSubmit={e=>{e.preventDefault();setPdfRange(true);setRangeOpen(false);if(fileInput.current){kindRef.current='pdf';fileInput.current.accept='.pdf';fileInput.current.click()}}}>
+          <span className="small">Import up to 40 PDF pages at a time</span>
+          <label>From <input aria-label="First PDF page" type="number" min="1" value={from} onChange={e=>setFrom(e.target.value)}/></label>
+          <label>To <input aria-label="Last PDF page" type="number" min="1" value={to} onChange={e=>setTo(e.target.value)}/></label>
+          <button className="primary" disabled={Number(from)<1||Number(to)<Number(from)||Number(to)-Number(from)>=40}>Choose PDF</button>
+          <button type="button" className="quiet" onClick={()=>setRangeOpen(false)}>Cancel</button>
+        </form>}
         <div className="page-header"><div className="page-heading">
           <span className="page-type">{titles[page.kind]}</span>
           {projector?<h2>{page.title}</h2>:<input aria-label="Page title" value={page.title} onChange={e=>patchPage({title:e.target.value})}/>}
@@ -273,7 +296,7 @@ function App(){
               {promptOpen&&!projector&&<textarea className="prompt-input" aria-label="Canvas notes" rows={3} placeholder="Instructions or equations. Use $…$ for maths." value={page.body} onChange={e=>patchPage({body:e.target.value})}/>}
               {page.body&&<div className="canvas-prompt"><MathText text={page.body}/></div>}
               <Canvas key={page.id} page={page} tool={tool} color={color} width={width} penOnly={penOnly} readOnly={false} onCommit={commit} onError={showError} zoom={zoom}/>
-              {!projector&&<div className="canvas-footer"><span>Handwriting stays on this device</span><span>{page.strokes.length} {page.strokes.length===1?'stroke':'strokes'} · {page.background?'Imported background':page.paper+' paper'}</span></div>}
+              {!projector&&<div className="canvas-footer"><span>{classroom.state.teacher&&classroom.state.live?"Local copy saved · classroom session open":"Handwriting saved on this device"}</span><span>{page.strokes.length} {page.strokes.length===1?'stroke':'strokes'} · {page.background?'Imported background':page.paper+' paper'}</span></div>}
             </>:<Content key={page.id} page={page} readOnly={projector} onChange={patchPage}/>}
           </div>
           {audioOpen&&!projector&&<aside className="audio-side"><div className="row between"><span className="eyebrow">RECORDINGS</span><button aria-label="Close audio panel" className="icon-btn" onClick={()=>{if(active){showError('Stop the recording before closing its controls.');return}setAudioOpen(false)}}><X size={19}/></button></div>
@@ -284,11 +307,15 @@ function App(){
     </div>
     <input hidden type="file" ref={fileInput} accept={kindRef.current==='pdf'?'.pdf':kindRef.current==='image'?'image/png,image/jpeg,image/webp,image/gif':kindRef.current+'/*'} onChange={e=>{void handleFile(e.target.files?.[0]);e.target.value=''}}/>
     <input hidden type="file" ref={backupInput} accept=".json,.dnb" onChange={e=>{void doImport(e.target.files?.[0]);e.target.value=''}}/>
+    <ClassroomPanel connection={classroom} page={page} bookId={bookId} visible={classroomOpen} onClose={()=>setClassroomOpen(false)} onError={showError} onSave={async(p,ink)=>{
+      const copy=await localCopy(p,ink);update(bookId,b=>({...b,pages:[...b.pages,copy]}));await queue.current
+      if(failed.current.has(bookId))throw Error('Could not save the copy locally.')
+    }}/>
     {error&&<div className="toast error" role="alert"><span>{error}</span><button className="icon-btn" aria-label="Dismiss message" onClick={()=>setError('')}><X size={18}/></button></div>}
     {busy&&<div className="busy-overlay" role="status"><div><span className="spinner"/>{busy}</div></div>}
     {settings&&<div className="modal-backdrop" onClick={()=>setSettings(false)}><section className="modal" role="dialog" aria-modal="true" aria-label="Notebook settings" onClick={e=>e.stopPropagation()}>
       <div className="row between"><h2>Workspace settings</h2><button aria-label="Close settings" className="icon-btn" onClick={()=>setSettings(false)}><X size={20}/></button></div>
-      <h3>Local device ID</h3><p className="device-id">{device}</p><p className="muted">This identifier is stored in your browser. Class registration will be added in M3.</p>
+      <h3>Local device ID</h3><p className="device-id">{device}</p><p className="muted">This identifier is stored in your browser. Classroom access uses a separate local cryptographic device key.</p>
       <h3>Installation and offline use</h3><p>{offlineReady?'The application shell is cached for offline use.':'Offline caching becomes available after the production build has loaded once.'}</p>
       <p className="muted">Use Chrome or Edge’s Install app option, or Safari’s Add to Dock / Add to Home Screen when available. Keep using the same browser profile.</p>
       <button onClick={async()=>{try{const yes=await navigator.storage?.persist?.();alert(yes?'Persistent storage granted. Still keep backups.':'Persistent storage was not granted. Keep regular backups.')}catch(e){showError(err(e))}}}>Request persistent storage</button>
